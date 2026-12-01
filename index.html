@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Map Giao Hàng - Ghim Điểm Bán</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f1f5f9}
+header{background:#16a34a;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:18px;margin:0}header p{margin:2px 0 0;font-size:12px;opacity:.9}
+.btn{background:#16a34a;color:#fff;border:0;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+.btn.white{background:#fff;color:#16a34a}.btn.red{background:#ef4444}.btn.gray{background:#e2e8f0;color:#111}
+.wrap{display:flex;gap:12px;padding:12px;flex-wrap:wrap}
+#map{flex:1;min-width:280px;height:68vh;border-radius:14px;border:2px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.1)}
+.panel{width:360px;max-width:100%;background:#fff;border-radius:14px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin:6px 0}
+.card{border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin:8px 0}
+.card b{font-size:15px}.small{font-size:12px;color:#64748b}
+#login{max-width:420px;margin:40px auto;background:#fff;padding:22px;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.12);text-align:center}
+.hidden{display:none}
+.toprow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+@media(max-width:800px){.panel{width:100%}#map{height:55vh}}
+</style>
+</head>
+<body>
+<div id="login">
+<h2 style="color:#16a34a;margin:0">🗺️ MAP GIAO HÀNG</h2>
+<p>Ghim điểm bán - Cho anh em giao hàng</p>
+<input id="u" placeholder="Tên đăng nhập (vd: demo)">
+<input id="p" type="password" placeholder="Mật khẩu (vd: 123456)">
+<button class="btn" style="width:100%" onclick="doLogin()">Đăng nhập</button>
+<button class="btn gray" style="width:100%;margin-top:8px" onclick="doRegister()">Đăng ký tài khoản mới</button>
+<p class="small">Tài khoản demo: <b>demo / 123456</b><br>Một tài khoản dùng chung cho nhiều người được.</p>
+<p id="msg" class="small" style="color:red"></p>
+</div>
+
+<div id="app" class="hidden">
+<header><div><h1>🗺️ Map Giao Hàng</h1><p id="hello"></p></div><div><button class="btn white" onclick="installApp()">📥 Cài đặt App</button> <button class="btn white" onclick="logout()">Đăng xuất</button></div></header>
+<div style="padding:10px 12px 0" class="toprow">
+<button class="btn" onclick="locateMe()">📍 Vị trí của tôi</button>
+<button class="btn gray" onclick="toggleAdd()">➕ Bấm vào bản đồ để ghim</button>
+<span id="addHint" class="small" style="align-self:center"></span>
+</div>
+<div class="wrap">
+<div id="map"></div>
+<div class="panel">
+<h3 style="margin:0">📋 Điểm bán (<span id="count">0</span>)</h3>
+<input id="search" placeholder="🔍 Tìm tên quán..." oninput="render()">
+<select id="filter" onchange="render()"><option value="">Tất cả loại</option><option>Quán ăn</option><option>Cafe</option><option>Tạp hóa</option><option>Chợ</option><option>Khác</option></select>
+<div id="form" class="card" style="background:#f0fdf4">
+<b>Thêm / Sửa điểm bán</b>
+<input id="f_name" placeholder="Tên nơi bán *">
+<input id="f_phone" placeholder="SĐT">
+<input id="f_addr" placeholder="Địa chỉ / Ghi chú">
+<select id="f_type"><option>Quán ăn</option><option>Cafe</option><option>Tạp hóa</option><option>Chợ</option><option>Khác</option></select>
+<input type="hidden" id="f_lat"><input type="hidden" id="f_lng"><input type="hidden" id="f_id">
+<p class="small" id="f_pos">Chưa chọn vị trí - bấm vào bản đồ để ghim</p>
+<button class="btn" style="width:100%" onclick="savePoint()">💾 Lưu điểm bán</button>
+</div>
+<div id="list"></div>
+</div>
+</div>
+</div>
+
+<script>
+let users=JSON.parse(localStorage.getItem('gh_users')||'{"demo":"123456"}');
+let points=JSON.parse(localStorage.getItem('gh_points')||'[]');
+let current=null, map, markers=[], addMode=false, editingId=null;
+if(points.length===0){
+ points=[
+  {id:1,name:"Quán Cơm Bình Dân - Chợ Đầu Mối",phone:"0901234567",addr:"Thanh Hóa",type:"Quán ăn",lat:19.806, lng:105.785},
+  {id:2,name:"Cafe Sáng - TP Thanh Hóa",phone:"0912345678",addr:"Đường Quang Trung",type:"Cafe",lat:19.81, lng:105.78},
+  {id:3,name:"Tạp Hóa Chị Lan",phone:"0987654321",addr:"Tiên Trang",type:"Tạp hóa",lat:19.82, lng:105.79},
+  {id:4,name:"Chợ Tiên Trang",phone:"",addr:"Tiên Trang, Thanh Hóa",type:"Chợ",lat:19.83, lng:105.80},
+  {id:5,name:"Quán Ăn Đêm Anh Em",phone:"0909999888",addr:"Gần ngã tư",type:"Quán ăn",lat:19.80, lng:105.77},
+ ]; savePoints();
+}
+function saveUsers(){localStorage.setItem('gh_users',JSON.stringify(users))}
+function savePoints(){localStorage.setItem('gh_points',JSON.stringify(points))}
+function doLogin(){let u=document.getElementById('u').value.trim(),p=document.getElementById('p').value;if(!u||!p){document.getElementById('msg').innerText='Nhập đủ tên + mật khẩu';return} if(users[u]===p){current=u;showApp()}else{document.getElementById('msg').innerText='Sai tài khoản hoặc mật khẩu. Nếu chưa có, bấm Đăng ký.'}}
+function doRegister(){let u=document.getElementById('u').value.trim(),p=document.getElementById('p').value;if(!u||!p){document.getElementById('msg').innerText='Nhập đủ tên + mật khẩu';return} if(users[u]){document.getElementById('msg').innerText='Tên này đã có rồi, đổi tên khác hoặc đăng nhập.';return} users[u]=p;saveUsers();current=u;showApp()}
+function logout(){current=null;document.getElementById('app').classList.add('hidden');document.getElementById('login').classList.remove('hidden')}
+function showApp(){document.getElementById('login').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('hello').innerText='Xin chào: '+current+' | Tài khoản dùng chung cho cả đội'; setTimeout(initMap,100)}
+function initMap(){if(map)return; map=L.map('map').setView([19.806,105.785],13); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map); map.on('click',e=>{if(!addMode)return; setForm(e.latlng.lat,e.latlng.lng);}); render()}
+function toggleAdd(){addMode=!addMode;document.getElementById('addHint').innerText=addMode?'✅ Đang bật chế độ ghim - Bấm vào bản đồ để chọn vị trí':''}
+function setForm(lat,lng){document.getElementById('f_lat').value=lat;document.getElementById('f_lng').value=lng;document.getElementById('f_pos').innerText='Đã chọn: '+lat.toFixed(5)+', '+lng.toFixed(5);document.getElementById('f_name').focus()}
+function savePoint(){let name=document.getElementById('f_name').value.trim();let lat=parseFloat(document.getElementById('f_lat').value),lng=parseFloat(document.getElementById('f_lng').value);if(!name){alert('Nhập tên nơi bán');return} if(!lat){alert('Bấm vào bản đồ để chọn vị trí trước');return} let data={id:editingId||Date.now(),name,phone:document.getElementById('f_phone').value,addr:document.getElementById('f_addr').value,type:document.getElementById('f_type').value,lat,lng}; if(editingId){points=points.map(x=>x.id===editingId?data:x);editingId=null}else points.push(data); savePoints(); document.getElementById('f_name').value='';document.getElementById('f_phone').value='';document.getElementById('f_addr').value='';document.getElementById('f_lat').value='';document.getElementById('f_lng').value='';document.getElementById('f_pos').innerText='Chưa chọn vị trí'; addMode=false;document.getElementById('addHint').innerText=''; render(); alert('Đã lưu điểm bán!')}
+function render(){let q=(document.getElementById('search').value||'').toLowerCase(),f=document.getElementById('filter').value; let list=points.filter(x=>(!q||x.name.toLowerCase().includes(q))&&(!f||x.type===f)); document.getElementById('count').innerText=list.length; markers.forEach(m=>map.removeLayer(m)); markers=[]; let html=''; list.forEach(pt=>{let m=L.marker([pt.lat,pt.lng]).addTo(map); m.bindPopup(`<b>${pt.name}</b><br>${pt.type} - ${pt.addr||''}<br>☎️ ${pt.phone||'Chưa có'}<br><a href="tel:${pt.phone}">Gọi điện</a> | <a target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${pt.lat},${pt.lng}">Chỉ đường</a>`); markers.push(m); html+=`<div class="card"><b>${pt.name}</b><div class="small">${pt.type} • ${pt.addr||''} • ☎️ ${pt.phone||'---'}</div><div style="display:flex;gap:6px;margin-top:8px"><button class="btn" style="flex:1" onclick="flyTo(${pt.lat},${pt.lng})">Xem trên map</button><button class="btn gray" onclick="editPoint(${pt.id})">Sửa</button><button class="btn red" onclick="delPoint(${pt.id})">Xóa</button></div></div>`}); document.getElementById('list').innerHTML=html||'<p class="small">Chưa có điểm nào.</p>'}
+function flyTo(lat,lng){map.setView([lat,lng],16)}
+function editPoint(id){let pt=points.find(x=>x.id===id);if(!pt)return;editingId=id;document.getElementById('f_name').value=pt.name;document.getElementById('f_phone').value=pt.phone||'';document.getElementById('f_addr').value=pt.addr||'';document.getElementById('f_type').value=pt.type;document.getElementById('f_lat').value=pt.lat;document.getElementById('f_lng').value=pt.lng;document.getElementById('f_pos').innerText='Đang sửa: '+pt.lat+', '+pt.lng;flyTo(pt.lat,pt.lng);window.scrollTo({top:0,behavior:'smooth'})}
+function delPoint(id){if(!confirm('Xóa điểm này?'))return;points=points.filter(x=>x.id!==id);savePoints();render()}
+function locateMe(){if(!navigator.geolocation){alert('Trình duyệt không hỗ trợ vị trí');return} navigator.geolocation.getCurrentPosition(p=>{map.setView([p.coords.latitude,p.coords.longitude],16); setForm(p.coords.latitude,p.coords.longitude)},()=>alert('Không lấy được vị trí, bật GPS giúp mình'))}
+function installApp(){alert('Để cài app:\nAndroid (Chrome): Bấm 3 chấm > Thêm vào màn hình chính / Cài đặt ứng dụng\n\niPhone (Safari): Nút Chia sẻ > Thêm vào Màn hình chính')}
+</script>
+</body>
+</html>
